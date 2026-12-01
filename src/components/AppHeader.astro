@@ -5,6 +5,8 @@ import { LogIn } from "lucide-react";
 import ThemeToggle from "@/components/ThemeToggle";
 import { t } from "@/i18n";
 import { buttonVariants } from "@/components/ui/button";
+import { avatarInitial } from "@/lib/profiles";
+import { loadProfile } from "@/lib/signup-queries";
 
 const { user, isOrganizer, lang } = Astro.locals;
 const dictionary = t(lang);
@@ -12,8 +14,10 @@ const home = user ? "/dashboard" : "/";
 const onAuthPage = Astro.url.pathname.startsWith("/auth/");
 const onOrganizerPage = Astro.url.pathname === "/organizer" || Astro.url.pathname.startsWith("/organizer/");
 const onDashboard = Astro.url.pathname === "/dashboard" || Astro.url.pathname.startsWith("/dashboard/");
-// Avatar shows the first letter of the account email; profile names are not loaded on every request.
-const initial = user?.email?.charAt(0).toUpperCase() ?? "?";
+// Avatar shows the first letter of the player's profile name; the account e-mail is only a fallback when the
+// profile is missing or its name is blank. One small read per signed-in page.
+const { profile } = user ? await loadProfile(user.id, Astro.request.headers, Astro.cookies) : { profile: null };
+const initial = user ? avatarInitial(profile, user.email) : "?";
 // The home page carries its own centered "Sign in" button, so the header link is hidden there for signed-out visitors.
 const onHome = Astro.url.pathname === "/";
 ---

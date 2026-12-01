@@ -105,3 +105,11 @@ export function profileErrorMessage(code: string | null, lang: Lang): string | n
 export function rosterLabel(entry: { nickname: string }): string {
   return entry.nickname;
 }
+
+// The letter in the round avatar: the first character of the player's name, falling back to the account
+// e-mail only when the profile is missing or its name is blank. Array.from keeps a non-BMP first character whole.
+export function avatarInitial(profile: { nickname: string } | null | undefined, email?: string | null): string {
+  const source = (profile ? rosterLabel(profile) : "").trim() || (email ?? "").trim();
+  const first = Array.from(source)[0];
+  return first ? first.toLocaleUpperCase() : "?";
+}
