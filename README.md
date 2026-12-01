@@ -1,17 +1,66 @@
-# 10x Astro Starter
+# FullRotation
 
-![](./public/template.png)
+A web app that replaces the WhatsApp thread for a weekly recreational volleyball session (~20 people, a hall for 12, 10 needed to play).
 
-A modern, opinionated starter template for building fast, accessible web applications.
+**Live app:** https://full-rotation.brolnik1.workers.dev (UI in Polish by default, English available)
+
+## The problem
+
+Sign-ups got lost in the chat, nobody tracked who actually showed up, and splitting the group into two fair teams took ~10 minutes on-site. FullRotation gives every player a persistent account, which makes a no-show rule over the last 8 sessions possible, and gives the organizer a live screen to decide confirm or cancel.
+
+## What it does
+
+**Player**
+- Signs up and logs in with email and password; sets name and primary/secondary position on a profile.
+- Signs up for a training from a public link `/t/<id>`; lands on the main list (12 slots, first come first served) or the waitlist and sees which one.
+- Withdraws before sign-ups close; sees the main list and waitlist, and the reason when blocked.
+
+**Organizer** (role granted via SQL only, see [Organizer accounts](#organizer-accounts))
+- Creates trainings and shares the public link; sees the full roster: main list, waitlist, no-response, blocked.
+- Sets per-player ratings and generates two balanced teams (size difference at most 1, a setter in each team, rating gap reported honestly).
+- Marks attendance after each training.
+
+**Automatic rules (in the database and a Cloudflare cron every 15 minutes)**
+- Sign-ups close 3 hours before the start; with 10 or more on the main list the training is confirmed, otherwise cancelled.
+- A withdrawal after confirmation promotes the first waitlisted player, who takes the same team slot if teams exist.
+- Two no-shows (a late withdrawal counts as one) in the trailing 8 completed trainings block the next sign-up; the block lifts after sitting out one training.
+
+## How it was built
+
+The project was built with an AI-assisted, document-driven workflow (10xDevs toolkit, Claude Code). The context documents live in the repo:
+
+| Document | Purpose |
+| --- | --- |
+| [`context/foundation/prd.md`](context/foundation/prd.md) | Product requirements (FR-001..FR-024, user stories, access control, non-goals) |
+| [`context/foundation/roadmap.md`](context/foundation/roadmap.md) | Milestone M-1 decomposed into 2 foundations and 8 vertical slices, all done |
+| [`context/foundation/tech-stack.md`](context/foundation/tech-stack.md) | Stack selection |
+| [`context/foundation/infrastructure.md`](context/foundation/infrastructure.md) | Hosting research and platform decision |
+| [`context/deployment/deploy-plan.md`](context/deployment/deploy-plan.md) | Staged production deployment plan |
+| [`context/foundation/test-plan.md`](context/foundation/test-plan.md) | Risk-based test plan and rollout (all 4 phases complete) |
+| [`CLAUDE.md`](CLAUDE.md) | Instructions for the coding agent |
+
+Each roadmap slice went through research, plan, implementation and review as its own change and pull request. The per-change folders are kept out of the public repo.
 
 ## Tech Stack
 
-- [Astro](https://astro.build/) v7 - Modern web framework with server-first rendering
-- [React](https://react.dev/) v19 - UI library for interactive components
-- [TypeScript](https://www.typescriptlang.org/) v6 - Type-safe JavaScript
-- [Tailwind CSS](https://tailwindcss.com/) v4 - Utility-first CSS framework
-- [Supabase](https://supabase.com/) - Authentication and backend-as-a-service
-- [Cloudflare Workers](https://workers.cloudflare.com/) - Edge deployment runtime
+- [Astro](https://astro.build/) v7 - Server-first rendering
+- [React](https://react.dev/) v19 - Interactive islands
+- [TypeScript](https://www.typescriptlang.org/) v6
+- [Tailwind CSS](https://tailwindcss.com/) v4 and shadcn-style UI primitives
+- [Supabase](https://supabase.com/) - Auth, Postgres, RLS (the business rules live in SQL migrations and triggers)
+- [Cloudflare Workers](https://workers.cloudflare.com/) - Hosting and the scheduled close job
+- Vitest, `pg` and Playwright for tests; GitHub Actions for CI/CD
+
+## Tests
+
+| Layer | Command | What it proves |
+| --- | --- | --- |
+| Unit (Vitest) | `npm test` | Team-balance invariants, roster helpers |
+| DB integration (Vitest + `pg`, local Supabase) | `npm run test:db` | Placement and the last-slot race, close/confirm/cancel, promotion, no-show lockout, RLS |
+| End to end (Playwright) | `npx playwright test` | Sign-up places the player on the main list; sign-ups close at the right time |
+| HTTP smoke | `npm run smoke` | Auth flow and organizer gating on every organizer page and API |
+
+All of them run in CI on every PR; `ci`, `smoke` and `integration` are required checks on `main`. Details and patterns: [`context/foundation/test-plan.md`](context/foundation/test-plan.md).
 
 ## Prerequisites
 
@@ -23,8 +72,8 @@ A modern, opinionated starter template for building fast, accessible web applica
 1. Clone the repository:
 
 ```bash
-git clone https://github.com/przeprogramowani/10x-astro-starter.git
-cd 10x-astro-starter
+git clone https://github.com/barolski/10xDevs-full-rotation.git
+cd 10xDevs-full-rotation
 ```
 
 2. Install dependencies:
@@ -56,7 +105,8 @@ npm run dev
 - `npm run lint:fix` - Auto-fix ESLint issues
 - `npm run format` - Run Prettier
 - `npm test` - Run the Vitest unit tests (`src/**/*.test.ts`, Node environment, no database)
-- `npm run smoke` - Smoke test the auth flow against a running server (`BASE_URL`, defaults to `http://localhost:4321`)
+- `npm run test:db` - Run the database integration tests against local Supabase (`npm run db:start` first)
+- `npm run smoke` - Smoke test the auth flow and organizer gating against a running server (`BASE_URL`, defaults to `http://localhost:4321`)
 
 ## Project Structure
 
@@ -280,14 +330,16 @@ BASE_URL=http://localhost:4321 npm run smoke
 
 > **Warning:** `npm run build` copies `.dev.vars` into `dist/server/.dev.vars`, so a build made while `.dev.vars` pointed at a cloud project keeps using it in `npm run preview`. Rebuild after switching. Never run the smoke test against production Supabase: each run creates a real `smoke-*@example.com` account there.
 
-> **Note:** this script exists primarily to guard the development of the starter itself — it is a fast sanity check that dependency upgrades did not break the build, the Cloudflare adapter or the Supabase auth flow. It is **not** a substitute for a real test suite. Pure business logic is covered by the Vitest unit tests (`npm test`); database-level and end-to-end tests are still to come.
+> **Note:** the smoke script is a fast sanity check of the auth flow and the organizer gate. Business rules are covered by the Vitest unit tests (`npm test`), the database integration tests (`npm run test:db`) and the Playwright end-to-end tests (see [Tests](#tests)).
 
 ## CI
 
-GitHub Actions runs two jobs on every push and PR to `master`:
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and PR to `main`:
 
-- **ci** — lint, `astro check`, unit tests (`npm test`) and build. Configure `SUPABASE_URL` and `SUPABASE_KEY` as repository secrets for the build step.
-- **smoke** — starts a local Supabase via the Supabase CLI, builds, serves the production preview on the Cloudflare runtime and runs `npm run smoke` against it. No secrets required.
+- **ci** - lint, `astro check`, unit tests (`npm test`) and build.
+- **smoke** - starts a local Supabase via the Supabase CLI, builds, serves the production preview on the Cloudflare runtime and runs `npm run smoke`.
+- **integration** - on one local Supabase, runs the database integration tests (`npm run test:db`) and the Playwright end-to-end tests.
+- **deploy** - on merge to `main`: pushes migrations to production Supabase, then deploys the Worker.
 
 ## License
 

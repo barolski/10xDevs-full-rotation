@@ -30,7 +30,7 @@ worker-configuration.d.ts
 
 # Claude Code (local-only, not for the public repo)
 .claude/
-CLAUDE.*
+CLAUDE.md.*
 
 # editor / tooling (local-only, not needed in the public repo)
 .vscode/
@@ -38,7 +38,10 @@ CLAUDE.*
 AGENTS.md
 
 # 10xDevs toolkit context (local-only, not for the public repo)
-context/
+context/*
+!context/foundation/
+!context/deployment/
+context/foundation/archive/
 
 # Supabase Studio local SQL snippets (scratch queries, may touch auth data)
 supabase/snippets/
